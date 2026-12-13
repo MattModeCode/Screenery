@@ -9,7 +9,7 @@
 
 ## How it works
 
-1. **Pick a landscape.** Open Screenery from the mountain icon in the menu bar. Choose a scene and select **Set wallpaper** to show it on all displays.
+1. **Pick a landscape.** Launch Screenery from Applications or the mountain icon in the menu bar. Choose a scene and select **Set wallpaper** to show it on all displays.
 2. **Make it yours.** Adjust the weather, speed, density, hue and night tint. Turn on **Follow daylight** to change the lighting with the local clock. Use the bookmark to save a copy.
 3. **Describe a change.** Choose **Create scene** and try “Snow at the temple at dusk, half speed.” Preview the result, then try “More snow” to refine it.
 
@@ -28,7 +28,7 @@
 
 | Feature | Details |
 |---|---|
-| Live desktop | The wallpaper sits behind your icons across Spaces. Close the gallery and use the menu bar to switch scenes, pause or turn it off. |
+| Live desktop | Close the gallery or press ⌘Q. Screenery Player keeps the wallpaper moving across Spaces. Use the mountain menu to switch scenes, pause playback or choose **Stop wallpaper and quit**. |
 | Screen saver | Open **Settings → Set up screen saver**, then choose **Screenery** under **Custom → Other** in System Settings. **Options** selects one of the four presets. Check that the start timer is set to an interval you want. |
 | Lock screen | **Use matching still** sets the system wallpaper on the current Space. macOS controls what appears behind the lock screen. Use **Restore wallpaper** on the same Space to return to your earlier image. |
 | Power controls | Motion stops on display sleep, full occlusion reported by macOS, Reduce Motion or serious thermal pressure. On battery, Screenery requests a lower frame rate and draws fewer particles. |
@@ -45,7 +45,7 @@ Saved scenes play offline. Screenery checks every imported recipe against the sa
 
 ## Install
 
-[Download the latest release](https://github.com/MattModeCode/Screenery/releases/latest), unzip it and drag **Screenery.app** into Applications. Open it to start Sakura. **Open at login** is optional.
+[Download the latest release](https://github.com/MattModeCode/Screenery/releases/latest), unzip it and drag **Screenery.app** into Applications. Open it to start Sakura or resume your existing scene. Enable **Settings → Start wallpaper at login** to resume automatically after signing in.
 
 The release is signed locally and has not been notarized by Apple. Gatekeeper may block a downloaded copy. You can build from the source with Xcode installed.
 

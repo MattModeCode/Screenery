@@ -2,8 +2,7 @@ import SwiftUI
 
 @main
 @MainActor
-final class ScreeneryApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
-  private var status: NSStatusItem!
+final class ScreeneryApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
   private var gallery: NSWindow?
   private let studio = Studio.shared
   static func main() {
@@ -14,13 +13,6 @@ final class ScreeneryApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWin
     withExtendedLifetime(delegate) { app.run() }
   }
   func applicationDidFinishLaunching(_ notification: Notification) {
-    status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-    status.button?.image = NSImage(
-      systemSymbolName: "mountain.2.fill", accessibilityDescription: "Screenery")
-    status.button?.toolTip = "Screenery"
-    let menu = NSMenu()
-    menu.delegate = self
-    status.menu = menu
     let appMenu = NSMenu()
     let edit = NSMenu(title: "Edit")
     for (name, action, key) in [
@@ -41,52 +33,41 @@ final class ScreeneryApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWin
       withTitle: "Quit Screenery", action: #selector(NSApplication.terminate(_:)),
       keyEquivalent: "q")
     NSApp.mainMenu = main
-    if let active = studio.active {
-      Desktop.shared.setPaused(studio.paused)
-      Desktop.shared.start(active)
-    }
+    DistributedNotificationCenter.default().addObserver(
+      self, selector: #selector(settings), name: .screeneryPreferences, object: nil,
+      suspensionBehavior: .deliverImmediately)
     let launchedAtLogin =
       NSAppleEventManager.shared().currentAppleEvent?.paramDescriptor(forKeyword: keyAEPropData)?
       .enumCodeValue == keyAELaunchedAsLogInItem
-    if !launchedAtLogin { show() }
+    do {
+      try studio.connect()
+      studio.launchPlayer { [weak self] in
+        guard let self, launchedAtLogin, gallery == nil else { return }
+        if studio.error == nil { NSApp.terminate(nil) } else { show() }
+      }
+      if !launchedAtLogin {
+        show()
+        if CommandLine.arguments.contains("--settings") {
+          DispatchQueue.main.async { self.settings() }
+        }
+      }
+    } catch {
+      show()
+      studio.error = "Couldn’t load wallpaper settings. \(error.localizedDescription)"
+    }
   }
 
-  func menuNeedsUpdate(_ menu: NSMenu) {
-    menu.removeAllItems()
-    func item(_ name: String, _ action: Selector, _ key: String = "") -> NSMenuItem {
-      let i = menu.addItem(withTitle: name, action: action, keyEquivalent: key)
-      i.target = self
-      return i
-    }
-    _ = item("Open Screenery…", #selector(show), "o")
-    menu.addItem(.separator())
-    for s in Scene.presets + studio.saved {
-      let i = item(s.name, #selector(selectScene(_:)))
-      i.representedObject = s
-      if s == studio.active { i.state = .on }
-    }
-    menu.addItem(.separator())
-    if studio.active != nil {
-      _ = item(studio.paused ? "Resume motion" : "Pause motion", #selector(toggle))
-      _ = item("Turn off wallpaper", #selector(stop))
-    } else {
-      _ = item("Turn on wallpaper", #selector(start))
-    }
-    _ = item("Settings…", #selector(settings), ",")
-    menu.addItem(.separator())
-    _ = item("Quit Screenery", #selector(quit), "q")
-  }
-  @objc func toggle() { studio.pause(!studio.paused) }
-  @objc func stop() { studio.disable() }
-  @objc func start() { studio.apply(studio.draft) }
-  @objc func settings() {
+  @objc private func settings() {
     show()
-    studio.settings = true
+    if !studio.creating && !studio.saving { studio.settings = true }
   }
-  @objc func quit() { NSApp.terminate(nil) }
-  @objc func selectScene(_ item: NSMenuItem) {
-    if let scene = item.representedObject as? Scene { studio.apply(scene) }
+
+  func applicationWillTerminate(_ notification: Notification) {
+    studio.preserveDraft()
   }
+
+  func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
   @objc func show() {
     if gallery == nil {
       let window = NSWindow(
@@ -118,6 +99,7 @@ final class ScreeneryApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWin
   }
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool
   {
+    studio.refresh()
     show()
     return true
   }

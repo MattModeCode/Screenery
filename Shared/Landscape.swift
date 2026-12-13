@@ -66,11 +66,24 @@ final class LandscapeView: NSView {
     CATransaction.commit()
   }
 
+  // The nested player reuses the editor’s signed prints, even after the
+  // editor exits. The independently installed saver has its own copies.
+  private static var artBundle: Bundle? {
+    #if SCREENERY_PLAYER
+      let helper = Bundle.main.bundleURL
+      return Bundle(
+        url: helper.deletingLastPathComponent().deletingLastPathComponent()
+          .deletingLastPathComponent())
+    #else
+      return Bundle(for: LandscapeView.self)
+    #endif
+  }
+
   static func image(_ kind: Int, pixels: Int, hue: Double = 0) -> CGImage? {
     let key = "\(kind)-\(pixels)-\(hue)" as NSString
     if let hit = cache.object(forKey: key) { return hit }
     guard
-      let url = Bundle(for: LandscapeView.self).url(
+      let url = artBundle?.url(
         forResource: String(kind), withExtension: "jpg"),
       let source = CGImageSourceCreateWithURL(url as CFURL, nil),
       var img = pixels >= 3840

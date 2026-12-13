@@ -1,0 +1,201 @@
+import AppKit
+
+@main @MainActor
+final class Player: NSObject, NSApplicationDelegate, NSMenuDelegate {
+  private let store = PlaybackStore.shared
+  private var state: PlaybackState?
+  private var status: NSStatusItem!
+  private var observationError: String?
+  private var readError: String?
+
+  static func main() {
+    let app = NSApplication.shared
+    let delegate = Player()
+    app.delegate = delegate
+    app.setActivationPolicy(.accessory)
+    withExtendedLifetime(delegate) { app.run() }
+  }
+
+  func applicationDidFinishLaunching(_ notification: Notification) {
+    status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    let menu = NSMenu()
+    menu.delegate = self
+    status.menu = menu
+    do {
+      try store.observe { [weak self] in self?.reload() }
+    } catch {
+      observationError = "Automatic updates unavailable. \(error.localizedDescription)"
+    }
+    for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
+      NSWorkspace.shared.notificationCenter.addObserver(
+        self, selector: #selector(wake), name: name, object: nil)
+    }
+    reload()
+  }
+
+  @objc private nonisolated func wake(_ notification: Notification) {
+    Task { @MainActor in reload() }
+  }
+
+  func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+    reload()
+    return false
+  }
+
+  private func reload() {
+    do {
+      try apply(store.read())
+    } catch {
+      // Keep the last working desktop intact. Never replace unreadable settings with defaults.
+      readError = "Couldn’t read wallpaper settings. \(error.localizedDescription)"
+      updateStatus()
+    }
+  }
+
+  private func apply(_ next: PlaybackState) {
+    readError = nil
+    if next.enabled {
+      let starting = state?.enabled != true || state?.scene != next.scene
+      if starting && LandscapeView.image(next.scene.kind, pixels: 3840, hue: next.scene.hue) == nil {
+        readError = "Couldn’t load the wallpaper. Reinstall the complete Screenery app."
+        updateStatus()
+        return
+      }
+      if state?.enabled != true || state?.paused != next.paused {
+        Desktop.shared.setPaused(next.paused)
+      }
+      if starting { Desktop.shared.start(next.scene) }
+    } else if state?.enabled == true {
+      Desktop.shared.stop()
+      LandscapeView.releasePreviews()
+    }
+    state = next
+    updateStatus()
+  }
+
+  private func updateStatus() {
+    let warning = readError ?? observationError
+    status.button?.image = NSImage(
+      systemSymbolName: warning == nil ? "mountain.2.fill" : "exclamationmark.triangle",
+      accessibilityDescription: warning ?? "Screenery")
+    status.button?.toolTip = warning ?? "Screenery"
+  }
+
+  func menuNeedsUpdate(_ menu: NSMenu) {
+    reload()
+    menu.removeAllItems()
+    @discardableResult
+    func item(_ name: String, _ action: Selector, _ key: String = "") -> NSMenuItem {
+      let result = menu.addItem(withTitle: name, action: action, keyEquivalent: key)
+      result.target = self
+      return result
+    }
+    item("Open Screenery…", #selector(openGallery), "o")
+    if let warning = readError ?? observationError {
+      item("Wallpaper settings unavailable…", #selector(showWarning(_:))).representedObject = warning
+    }
+    if let state, readError == nil {
+      menu.addItem(.separator())
+      for scene in Scene.presets + state.saved {
+        let choice = item(scene.name, #selector(selectScene(_:)))
+        choice.representedObject = scene
+        if state.enabled && state.scene == scene { choice.state = .on }
+      }
+      menu.addItem(.separator())
+      if state.enabled {
+        item(
+          state.paused ? "Resume motion" : "Pause motion",
+          state.paused ? #selector(resume) : #selector(pause))
+        item("Turn off wallpaper", #selector(stop))
+      } else {
+        item("Turn on wallpaper", #selector(start))
+      }
+    }
+    item("Settings…", #selector(settings), ",")
+    menu.addItem(.separator())
+    item("Stop wallpaper and quit", #selector(quit), "q")
+  }
+
+  private func change(_ mutation: (inout PlaybackState) -> Void) {
+    do {
+      try apply(store.change(mutation))
+    } catch {
+      alert("Couldn’t save wallpaper settings", error.localizedDescription)
+    }
+  }
+
+  @objc private func selectScene(_ item: NSMenuItem) {
+    guard let scene = item.representedObject as? Scene else { return }
+    change {
+      $0.scene = scene
+      $0.enabled = true
+      $0.paused = false
+    }
+  }
+
+  @objc private func pause() { change { $0.paused = true } }
+  @objc private func resume() { change { $0.paused = false } }
+  @objc private func stop() { change { $0.enabled = false } }
+  @objc private func start() {
+    change {
+      $0.enabled = true
+      $0.paused = false
+    }
+  }
+
+  // Only a deliberate menu action writes the disabled state, never logout or termination.
+  @objc private func quit() {
+    do {
+      try apply(store.change { $0.enabled = false })
+    } catch {
+      let warning = NSAlert()
+      warning.messageText = "Couldn’t save the change"
+      warning.informativeText = "\(error.localizedDescription) The wallpaper may resume next time."
+      warning.addButton(withTitle: "Cancel")
+      warning.addButton(withTitle: "Quit anyway")
+      guard warning.runModal() == .alertSecondButtonReturn else { return }
+    }
+    NSApp.terminate(nil)
+  }
+
+  @objc private func openGallery() { openScreenery(settings: false) }
+  @objc private func settings() { openScreenery(settings: true) }
+
+  private func openScreenery(settings: Bool) {
+    let url = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
+      .deletingLastPathComponent()
+    guard url.pathExtension == "app" else {
+      alert("Couldn’t open Screenery", "Keep Screenery Player inside the Screenery app.")
+      return
+    }
+    let workspace = NSWorkspace.shared
+    let running = workspace.runningApplications.contains {
+      $0.bundleURL?.standardizedFileURL.path == url.standardizedFileURL.path && !$0.isTerminated
+    }
+    let configuration = NSWorkspace.OpenConfiguration()
+    if settings { configuration.arguments = ["--settings"] }
+    Task {
+      do {
+        _ = try await workspace.openApplication(at: url, configuration: configuration)
+        if settings && running {
+          DistributedNotificationCenter.default().postNotificationName(
+            .screeneryPreferences, object: nil, userInfo: nil, deliverImmediately: true)
+        }
+      } catch {
+        alert("Couldn’t open Screenery", error.localizedDescription)
+      }
+    }
+  }
+
+  @objc private func showWarning(_ item: NSMenuItem) {
+    guard let message = item.representedObject as? String else { return }
+    alert("Screenery Player", message)
+  }
+
+  private func alert(_ title: String, _ detail: String) {
+    let warning = NSAlert()
+    warning.messageText = title
+    warning.informativeText = detail
+    warning.runModal()
+  }
+}

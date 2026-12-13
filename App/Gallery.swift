@@ -214,7 +214,13 @@ private struct Preferences: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
       Text("Settings").font(.title.bold())
-      Toggle("Open at login", isOn: Binding(get: { model.login }, set: { model.changeLogin($0) }))
+      Text("Wallpaper playback").font(.headline)
+      Text(
+        "Close or quit Screenery to leave the wallpaper running. Use the mountain menu to pause it or stop the player."
+      ).foregroundStyle(.secondary)
+      Toggle(
+        "Start wallpaper at login",
+        isOn: Binding(get: { model.login }, set: { model.changeLogin($0) }))
       Divider()
       Text("Screen saver").font(.headline)
       Text("Choose Screenery under Wallpaper → Screen Saver. Use Options to pick a landscape.")
