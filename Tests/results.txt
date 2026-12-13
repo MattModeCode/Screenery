@@ -1,0 +1,15 @@
+# macOS 27.2.1, arm64. Leave part of the main desktop visible.
+# GPU n/a means no attributed time. Energy covers this process's CPU, excluding WindowServer.
+preset mode pixels seconds CPU_percent RSS_MiB footprint_MiB CPU_mJ GPU_ms redraws visible battery low_power thermal reduce_motion
+0 play 3456x2234 5.103 0.0236 65.03 24.28 0.43098 n/a 0 true false false 1 false
+0 paused 3456x2234 5.094 0.0213 64.52 23.77 0.57030 n/a 0 true false false 1 false
+0 redraw 3456x2234 5.001 98.5082 195.27 84.49 26750.50012 n/a 6 true false false 1 false
+1 play 3456x2234 5.126 0.0229 65.02 24.25 0.32298 n/a 0 true false false 1 false
+1 paused 3456x2234 5.077 0.0210 64.62 23.89 0.26937 n/a 0 true false false 1 false
+1 redraw 3456x2234 5.313 99.4191 194.27 84.41 28301.63405 n/a 3 true false false 1 false
+2 play 3456x2234 5.018 0.0225 64.88 24.03 0.34076 n/a 0 true false false 1 false
+2 paused 3456x2234 5.000 0.0150 64.58 23.84 1.16951 n/a 0 true false false 1 false
+2 redraw 3456x2234 5.000 96.5102 194.28 84.39 26009.30284 n/a 10 true false false 1 false
+3 play 3456x2234 5.112 0.0134 65.09 24.31 1.82640 n/a 0 true false false 1 false
+3 paused 3456x2234 5.058 0.0139 64.59 23.88 1.67993 n/a 0 true false false 1 false
+3 redraw 3456x2234 5.071 97.9343 194.84 84.80 26119.73312 n/a 8 true false false 1 false
