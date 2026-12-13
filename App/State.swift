@@ -6,7 +6,11 @@ final class Studio: ObservableObject {
   static let shared = Studio()
   private let store = UserDefaults.standard
   @Published var active: Scene?
-  @Published var draft: Scene
+  @Published private var editing: Draft
+  var draft: Scene {
+    get { editing.preview }
+    set { editing.preview = newValue }
+  }
   @Published var saved: [Scene]
   @Published var paused: Bool
   @Published var error: String?
@@ -21,16 +25,57 @@ final class Studio: ObservableObject {
   @Published var hasKey = UserDefaults.standard.bool(forKey: "keySet")
   @Published var visible = true
 
+  private let playback = PlaybackStore.shared
+
   private init() {
-    let data = UserDefaults.standard
-    let current = data.data(forKey: "current").flatMap {
-      try? JSONDecoder().decode(Scene.self, from: $0)
+    let original = PlaybackState(migrating: .standard)
+    editing = Draft(selection: original.scene, restored: nil)
+    saved = original.saved
+    paused = original.paused
+  }
+
+  func connect() throws {
+    let initial = try playback.prepare()
+    editing = Draft(selection: initial.scene, restored: store.data(forKey: "pendingDraft"))
+    sync(initial)
+    try playback.observe { [weak self] in self?.refresh() }
+    refresh()
+  }
+
+  func preserveDraft() {
+    store.set(editing.pending, forKey: "pendingDraft")
+  }
+
+  func refresh() {
+    do { sync(try playback.read()) } catch { self.error = error.localizedDescription }
+  }
+
+  private func sync(_ state: PlaybackState) {
+    // Menu changes follow the desktop unless an unapplied edit is in progress.
+    let next = state.enabled ? state.scene : nil
+    if editing.lastSelection != state.scene { editing.follow(state.scene) }
+    if active != next { active = next }
+    if paused != state.paused { paused = state.paused }
+    if saved != state.saved { saved = state.saved }
+  }
+
+  func launchPlayer(completion: (() -> Void)? = nil) {
+    let url = Bundle.main.bundleURL.appending(path: "Contents/Helpers/Screenery Player.app")
+    let configuration = NSWorkspace.OpenConfiguration()
+    configuration.activates = false
+    configuration.addsToRecentItems = false
+    configuration.createsNewApplicationInstance = false
+    configuration.allowsRunningApplicationSubstitution = false
+    Task {
+      do {
+        _ = try await NSWorkspace.shared.openApplication(at: url, configuration: configuration)
+        completion?()
+      } catch {
+        active = nil
+        self.error = "Couldn’t start Screenery Player. \(error.localizedDescription)"
+        completion?()
+      }
     }
-    draft = current ?? Scene.presets[0]
-    active = data.bool(forKey: "disabled") ? nil : (current ?? Scene.presets[0])
-    saved =
-      data.data(forKey: "saved").flatMap { try? JSONDecoder().decode([Scene].self, from: $0) } ?? []
-    paused = data.bool(forKey: "paused")
   }
 
   func apply(_ scene: Scene) {
@@ -38,22 +83,16 @@ final class Studio: ObservableObject {
       error = "Use a name of 1 to 48 characters."
       return
     }
-    draft = scene
-    active = scene
-    store.set(try? JSONEncoder().encode(scene), forKey: "current")
-    store.set(false, forKey: "disabled")
-    Desktop.shared.start(scene)
-    pause(false)
-  }
-  func pause(_ pause: Bool) {
-    paused = pause
-    store.set(paused, forKey: "paused")
-    Desktop.shared.setPaused(paused)
-  }
-  func disable() {
-    Desktop.shared.stop()
-    active = nil
-    store.set(true, forKey: "disabled")
+    attempt {
+      let next = try playback.change {
+        $0.scene = scene
+        $0.enabled = true
+        $0.paused = false
+      }
+      draft = scene
+      sync(next)
+      launchPlayer()
+    }
   }
   func save(_ name: String) {
     var copy = draft
@@ -63,15 +102,19 @@ final class Studio: ObservableObject {
       error = "Use a name of 1 to 48 characters."
       return
     }
-    saved.insert(copy, at: 0)
-    draft = copy
-    store.set(try? JSONEncoder().encode(saved), forKey: "saved")
-    saving = false
+    attempt {
+      sync(try playback.change { $0.saved.insert(copy, at: 0) })
+      draft = copy
+      saving = false
+    }
   }
+
   func forget(_ scene: Scene) {
-    saved.removeAll { $0.id == scene.id }
-    store.set(try? JSONEncoder().encode(saved), forKey: "saved")
+    attempt {
+      sync(try playback.change { $0.saved.removeAll { $0.id == scene.id } })
+    }
   }
+
   func attempt(_ action: () throws -> Void) {
     error = nil
     do { try action() } catch { self.error = error.localizedDescription }

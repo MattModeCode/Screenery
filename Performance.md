@@ -15,7 +15,11 @@ The isolated desktop renderer used **0.013–0.024% of one CPU core** and **abou
 
 Apple M5 Pro, 48 GB, macOS 27.2.1, one display at 3456 × 2234, AC power, Low Power Mode off, Reduce Motion off. The OS reported fair thermal pressure, so the renderer requested 15 fps and reduced particle density. Each sample used a fresh process, a one-second warm-up and about five seconds of measurement. CPU time came from getrusage. Process CPU energy and memory came from proc_pid_rusage. Short energy samples are noisy.
 
-After using the gallery, generating a local edit and cycling the matching still, the installed app with the gallery closed showed about 90 MB of memory in top and 246 MiB of RSS in ps. These counters account for shared and cached pages differently. The full app exceeded the 100 MB RSS target in that test.
+In version 1.0, after using the gallery, generating a local edit and cycling the matching still, the installed app with the gallery closed showed about 90 MB of memory in top and 246 MiB of RSS in ps. These counters account for shared and cached pages differently. The full app exceeded the 100 MB RSS target in that test.
+
+## Background playback in version 1.1
+
+With the editor closed, the installed Screenery Player used about 75–87 MiB RSS in spot checks on the same Mac. The scene was The Silent Temple with snow. The player kept its process ID and continued rendering different frames after both ⌘Q and closing the window. Reopening the editor did not start a second player. These observations cover one display and exclude WindowServer. The benchmark table above measures the standalone renderer.
 
 ## What the comparison shows
 
