@@ -101,6 +101,29 @@ struct PlaybackTests {
       "Desktop tested across \(windows.count) display(s), \(layers.filter(moving).count) animated.")
   }
 
+  static func checkStillSync() throws {
+    let dir = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let main = UUID().uuidString, second = UUID().uuidString, otherSpace = UUID().uuidString
+    let first = dir.appending(path: "\(main).a.png")
+    let external = dir.appending(path: "\(second).b.png")
+    let stale = dir.appending(path: "\(otherSpace).b.png")
+    let missing = dir.appending(path: "\(otherSpace).a.png")
+    let unrelated = dir.appending(path: "\(UUID().uuidString).a.png")
+    try Data([1]).write(to: first)
+    try Data([2]).write(to: external)
+    try Data([3]).write(to: stale)
+    try Data([4]).write(to: unrelated)
+    try Desktop.syncOtherStills(
+      directory: dir, ids: [main, second, otherSpace], rendered: [first, external])
+    precondition((try? Data(contentsOf: stale)) == Data([1]))
+    precondition((try? Data(contentsOf: first)) == Data([1]))
+    precondition((try? Data(contentsOf: external)) == Data([2]))
+    precondition((try? Data(contentsOf: unrelated)) == Data([4]))
+    precondition(!FileManager.default.fileExists(atPath: missing.path))
+  }
+
   static func checkRestore() throws {
     let dir = URL.temporaryDirectory.appending(path: UUID().uuidString)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -135,6 +158,7 @@ struct PlaybackTests {
   }
 
   static func main() throws {
+    try checkStillSync()
     try checkRestore()
     NSApplication.shared.setActivationPolicy(.accessory)
     let app = Bundle(url: URL(fileURLWithPath: "build/Screenery.app"))!

@@ -184,7 +184,27 @@ extension Desktop {
     URL.applicationSupportDirectory.appending(path: "Screenery/Wallpapers")
   }
 
-  func setStill(_ scene: Scene) throws {
+  // macOS can show the image of another Space while locked. Only touch
+  // files Screenery owns and still has a restoration record for.
+  static func syncOtherStills(directory: URL, ids: Set<String>, rendered: [URL]) throws {
+    guard let first = rendered.first else { return }
+    let files = FileManager.default
+    var data: Data?
+    for id in ids where UUID(uuidString: id) != nil {
+      for variant in ["a", "b"] {
+        let file = directory.appending(path: "\(id).\(variant).png")
+        guard !rendered.contains(file), files.fileExists(atPath: file.path),
+          try file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
+        else { continue }
+        if files.contentsEqual(atPath: first.path, andPath: file.path) { continue }
+        if data == nil { data = try Data(contentsOf: first, options: .mappedIfSafe) }
+        try data?.write(to: file, options: .atomic)
+      }
+    }
+  }
+
+  @discardableResult
+  func setStill(_ scene: Scene) throws -> Set<URL> {
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     var pending = Set<URL>()
     defer {
@@ -237,6 +257,9 @@ extension Desktop {
         throw error
       }
     }
+    let rendered = prepared.map { $0.3 }
+    try Self.syncOtherStills(directory: directory, ids: Set(backups.keys), rendered: rendered)
+    return Set(rendered)
   }
 
   func restoreStill() throws {
@@ -256,7 +279,7 @@ extension Desktop {
         let saved = try JSONDecoder().decode(Backup.self, from: data)
         try saved.restore(screen)
       }, retire: { id in backups[id] = nil })
-    if hasBackup { throw DesktopError.disconnected }
+    if hasBackup && matches.isEmpty { throw DesktopError.disconnected }
   }
 
   // A mirrored pair can share one image. Keep its recovery data until both

@@ -129,7 +129,12 @@ final class Studio: ObservableObject {
     attempt {
       let restored = try playback.change { $0.systemStill = false }
       sync(restored)
-      try playback.withCurrentWallpaper(restored) { try Desktop.shared.restoreStill() }
+      try playback.withCurrentWallpaper(restored) {
+        try Desktop.shared.restoreStill()
+        if Desktop.shared.hasBackup {
+          error = "Restored this Space. Repeat Restore wallpaper on the other Spaces or displays."
+        }
+      }
     }
   }
 

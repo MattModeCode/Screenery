@@ -246,7 +246,7 @@ private struct Preferences: View {
           .secondary)
       }
       Text(
-        "macOS uses a still on this Space and controls where it appears when locked. A separate choice shows on the desktop if the player stops."
+        "Screenery sets a still on each Space you visit. macOS controls what appears when locked. If the player stops, the desktop shows that still."
       )
       .foregroundStyle(.secondary)
       HStack {

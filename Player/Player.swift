@@ -11,6 +11,16 @@ final class Player: NSObject, NSApplicationDelegate, NSMenuDelegate {
   private var stillError: String?
   private var updateTimer: Timer?
   private var renderedNight: Double?
+  private var installedImages = Set<URL>()
+  private var displayUpdate: Timer?
+  private var renderedSizes: [CGSize] = []
+  private var displaySizes: [CGSize] {
+    NSScreen.screens.map { screen in
+      CGSize(
+        width: screen.frame.width * screen.backingScaleFactor,
+        height: screen.frame.height * screen.backingScaleFactor)
+    }
+  }
 
   static func main() {
     let app = NSApplication.shared
@@ -38,9 +48,33 @@ final class Player: NSObject, NSApplicationDelegate, NSMenuDelegate {
       NotificationCenter.default.addObserver(
         self, selector: #selector(wake), name: name, object: nil)
     }
+    NSWorkspace.shared.notificationCenter.addObserver(
+      self, selector: #selector(displayChanged), name: NSWorkspace.activeSpaceDidChangeNotification,
+      object: nil)
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(displayChanged),
+      name: NSApplication.didChangeScreenParametersNotification,
+      object: nil)
     DistributedNotificationCenter.default().addObserver(
       self, selector: #selector(publishScene), name: .requestSaverScene, object: nil)
     reload()
+  }
+
+  @objc private func displayChanged() {
+    // Wait until the Space transition has finished before querying NSWorkspace.
+    displayUpdate?.invalidate()
+    displayUpdate = Timer.scheduledTimer(withTimeInterval: 0.75, repeats: false) { [weak self] _ in
+      Task { @MainActor in
+        guard let self, self.state?.managesStill == true else { return }
+        let images = Set(
+          NSScreen.screens.compactMap { NSWorkspace.shared.desktopImageURL(for: $0) })
+        guard !images.isEmpty,
+          images != self.installedImages || self.renderedSizes != self.displaySizes
+        else { return }
+        self.renderedNight = nil
+        self.reload()
+      }
+    }
   }
 
   @objc private func publishScene() {
@@ -114,7 +148,8 @@ final class Player: NSObject, NSApplicationDelegate, NSMenuDelegate {
       {
         do {
           try store.withCurrentWallpaper(next) {
-            try Desktop.shared.setStill(next.lockBackground)
+            installedImages = try Desktop.shared.setStill(next.lockBackground)
+            renderedSizes = displaySizes
             renderedNight = night
           }
           stillError = nil
