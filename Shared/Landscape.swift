@@ -143,9 +143,7 @@ final class LandscapeView: NSView {
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     loadPaper()
-    let hour = Double(Calendar.current.component(.hour, from: Date()))
-    let night = scene.automatic ? min(1, max(0, (abs(hour - 13) - 4) / 4)) : scene.night
-    let opacity = Float(night * 0.63)
+    let opacity = Float(scene.effectiveNight * 0.63)
     if scene.automatic && allow && visibleMotion && opacity != dusk.opacity {
       let fade = CABasicAnimation(keyPath: "opacity")
       fade.fromValue = dusk.opacity

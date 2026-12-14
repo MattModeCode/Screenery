@@ -29,8 +29,10 @@
 | Feature | Details |
 |---|---|
 | Live desktop | Close the gallery or press ⌘Q. Screenery Player keeps the wallpaper moving across Spaces. Use the mountain menu to switch scenes, pause playback or choose **Stop wallpaper and quit**. |
-| Screen saver | Open **Settings → Set up screen saver**, then choose **Screenery** under **Custom → Other** in System Settings. **Options** selects one of the four presets. Check that the start timer is set to an interval you want. |
-| Lock screen | **Use matching still** sets the system wallpaper on the current Space. macOS controls what appears behind the lock screen. Use **Restore wallpaper** on the same Space to return to your earlier image. |
+| Rotation | In **Settings → Rotate backgrounds**, choose 5 minutes, 15 minutes, an hour or 24 hours. The player cycles through the four presets and then your saved scenes. Selecting a scene restarts the interval. |
+| Screen saver | Use **Settings → Set up screen saver** to install or update the saver. Choose **Screenery** under **Custom → Other** in System Settings. The saver follows the lock screen choice. |
+| Lock screen | **Set wallpaper** updates the system still on the current Space and refreshes previous Screenery images. The player applies it to other Spaces as you visit them. In **Settings → Lock screen and screen saver**, choose **Match desktop** or pin a preset or saved scene. macOS controls what appears when locked. If you quit the player, the desktop shows the system still. |
+| Restore | Choose **Restore wallpaper** on the original Space to restore the previous image. This suspends automatic still updates until you set a wallpaper, choose a lock background or enable rotation. |
 | Power controls | Motion stops on display sleep, full occlusion reported by macOS, Reduce Motion or serious thermal pressure. On battery, Screenery requests a lower frame rate and draws fewer particles. |
 
 ## Creating scenes with words

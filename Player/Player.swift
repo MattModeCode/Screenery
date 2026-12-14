@@ -7,6 +7,20 @@ final class Player: NSObject, NSApplicationDelegate, NSMenuDelegate {
   private var status: NSStatusItem!
   private var observationError: String?
   private var readError: String?
+  private var saverError: String?
+  private var stillError: String?
+  private var updateTimer: Timer?
+  private var renderedNight: Double?
+  private var installedImages = Set<URL>()
+  private var displayUpdate: Timer?
+  private var renderedSizes: [CGSize] = []
+  private var displaySizes: [CGSize] {
+    NSScreen.screens.map { screen in
+      CGSize(
+        width: screen.frame.width * screen.backingScaleFactor,
+        height: screen.frame.height * screen.backingScaleFactor)
+    }
+  }
 
   static func main() {
     let app = NSApplication.shared
@@ -30,21 +44,65 @@ final class Player: NSObject, NSApplicationDelegate, NSMenuDelegate {
       NSWorkspace.shared.notificationCenter.addObserver(
         self, selector: #selector(wake), name: name, object: nil)
     }
+    for name in [Notification.Name.NSSystemClockDidChange, .NSSystemTimeZoneDidChange] {
+      NotificationCenter.default.addObserver(
+        self, selector: #selector(wake), name: name, object: nil)
+    }
+    NSWorkspace.shared.notificationCenter.addObserver(
+      self, selector: #selector(displayChanged), name: NSWorkspace.activeSpaceDidChangeNotification,
+      object: nil)
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(displayChanged),
+      name: NSApplication.didChangeScreenParametersNotification,
+      object: nil)
+    DistributedNotificationCenter.default().addObserver(
+      self, selector: #selector(publishScene), name: .requestSaverScene, object: nil)
     reload()
+  }
+
+  @objc private func displayChanged() {
+    // Wait until the Space transition has finished before querying NSWorkspace.
+    displayUpdate?.invalidate()
+    displayUpdate = Timer.scheduledTimer(withTimeInterval: 0.75, repeats: false) { [weak self] _ in
+      Task { @MainActor in
+        guard let self, self.state?.managesStill == true else { return }
+        let images = Set(
+          NSScreen.screens.compactMap { NSWorkspace.shared.desktopImageURL(for: $0) })
+        guard !images.isEmpty,
+          images != self.installedImages || self.renderedSizes != self.displaySizes
+        else { return }
+        self.renderedNight = nil
+        self.reload()
+      }
+    }
+  }
+
+  @objc private func publishScene() {
+    guard let scene = state?.lockBackground else { return }
+    SaverSelection.publish(scene)
   }
 
   @objc private nonisolated func wake(_ notification: Notification) {
     Task { @MainActor in reload() }
   }
 
-  func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+  func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool
+  {
     reload()
     return false
   }
 
   private func reload() {
     do {
-      try apply(store.read())
+      let current = try store.read()
+      let now = Date()
+      if current.enabled, current.rotation != nil, let deadline = current.nextRotation,
+        deadline <= now
+      {
+        apply(try store.change { $0.advance(now: now) })
+      } else {
+        apply(current)
+      }
     } catch {
       // Keep the last working desktop intact. Never replace unreadable settings with defaults.
       readError = "Couldn’t read wallpaper settings. \(error.localizedDescription)"
@@ -54,9 +112,22 @@ final class Player: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
   private func apply(_ next: PlaybackState) {
     readError = nil
+    updateTimer?.invalidate()
+    let hour =
+      next.managesStill && next.lockBackground.automatic
+      ? Calendar.current.dateInterval(of: .hour, for: Date())?.end : nil
+    let rotation = next.rotation == nil ? nil : next.nextRotation
+    if next.enabled, let deadline = [hour, rotation].compactMap({ $0 }).min() {
+      let timer = Timer(fire: deadline, interval: 0, repeats: false) { [weak self] _ in
+        Task { @MainActor in self?.reload() }
+      }
+      updateTimer = timer
+      RunLoop.main.add(timer, forMode: .common)
+    }
     if next.enabled {
       let starting = state?.enabled != true || state?.scene != next.scene
-      if starting && LandscapeView.image(next.scene.kind, pixels: 3840, hue: next.scene.hue) == nil {
+      if starting && LandscapeView.image(next.scene.kind, pixels: 3840, hue: next.scene.hue) == nil
+      {
         readError = "Couldn’t load the wallpaper. Reinstall the complete Screenery app."
         updateStatus()
         return
@@ -69,12 +140,41 @@ final class Player: NSObject, NSApplicationDelegate, NSMenuDelegate {
       Desktop.shared.stop()
       LandscapeView.releasePreviews()
     }
+    let changed = state?.lockBackground != next.lockBackground
+    if next.managesStill {
+      let night = next.lockBackground.effectiveNight
+      if changed || state?.managesStill != true || state?.revision != next.revision
+        || renderedNight != night
+      {
+        do {
+          try store.withCurrentWallpaper(next) {
+            installedImages = try Desktop.shared.setStill(next.lockBackground)
+            renderedSizes = displaySizes
+            renderedNight = night
+          }
+          stillError = nil
+        } catch {
+          stillError = "Couldn’t set the system wallpaper. " + error.localizedDescription
+        }
+      }
+    } else {
+      stillError = nil
+    }
     state = next
+    if changed || saverError != nil {
+      do {
+        try SaverSelection.save(next.lockBackground)
+        saverError = nil
+      } catch {
+        saverError = "Couldn’t save the screen saver scene. " + error.localizedDescription
+      }
+      publishScene()
+    }
     updateStatus()
   }
 
   private func updateStatus() {
-    let warning = readError ?? observationError
+    let warning = readError ?? stillError ?? saverError ?? observationError
     status.button?.image = NSImage(
       systemSymbolName: warning == nil ? "mountain.2.fill" : "exclamationmark.triangle",
       accessibilityDescription: warning ?? "Screenery")
@@ -91,8 +191,9 @@ final class Player: NSObject, NSApplicationDelegate, NSMenuDelegate {
       return result
     }
     item("Open Screenery…", #selector(openGallery), "o")
-    if let warning = readError ?? observationError {
-      item("Wallpaper settings unavailable…", #selector(showWarning(_:))).representedObject = warning
+    if let warning = readError ?? stillError ?? saverError ?? observationError {
+      item("Wallpaper settings unavailable…", #selector(showWarning(_:))).representedObject =
+        warning
     }
     if let state, readError == nil {
       menu.addItem(.separator())
@@ -126,11 +227,7 @@ final class Player: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
   @objc private func selectScene(_ item: NSMenuItem) {
     guard let scene = item.representedObject as? Scene else { return }
-    change {
-      $0.scene = scene
-      $0.enabled = true
-      $0.paused = false
-    }
+    change { $0.select(scene) }
   }
 
   @objc private func pause() { change { $0.paused = true } }
