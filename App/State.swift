@@ -12,6 +12,9 @@ final class Studio: ObservableObject {
     set { editing.preview = newValue }
   }
   @Published var saved: [Scene]
+  @Published var rotation: Rotation?
+  @Published var managesStill = false
+  @Published var lockScene: Scene?
   @Published var paused: Bool
   @Published var error: String?
   @Published var previewing = true
@@ -55,6 +58,10 @@ final class Studio: ObservableObject {
     let next = state.enabled ? state.scene : nil
     if editing.lastSelection != state.scene { editing.follow(state.scene) }
     if active != next { active = next }
+    rotation = state.rotation
+    lockScene = state.lockScene
+    managesStill = state.managesStill
+    backup = Desktop.shared.hasBackup
     if paused != state.paused { paused = state.paused }
     if saved != state.saved { saved = state.saved }
   }
@@ -84,16 +91,48 @@ final class Studio: ObservableObject {
       return
     }
     attempt {
-      let next = try playback.change {
-        $0.scene = scene
-        $0.enabled = true
-        $0.paused = false
-      }
+      let next = try playback.change { $0.select(scene) }
       draft = scene
       sync(next)
       launchPlayer()
     }
   }
+  func setRotation(_ interval: Rotation?) {
+    attempt {
+      sync(
+        try playback.change {
+          $0.schedule(interval)
+          if interval != nil {
+            $0.enabled = true
+            $0.systemStill = true
+            $0.revision = UUID()
+          }
+        })
+      launchPlayer()
+    }
+  }
+
+  func setLock(_ scene: Scene?) {
+    attempt {
+      sync(
+        try playback.change {
+          $0.lockScene = scene
+          $0.systemStill = true
+          $0.enabled = true
+          $0.revision = UUID()
+        })
+      launchPlayer()
+    }
+  }
+
+  func restore() {
+    attempt {
+      let restored = try playback.change { $0.systemStill = false }
+      sync(restored)
+      try playback.withCurrentWallpaper(restored) { try Desktop.shared.restoreStill() }
+    }
+  }
+
   func save(_ name: String) {
     var copy = draft
     copy.id = UUID()
@@ -156,14 +195,23 @@ final class Studio: ObservableObject {
   func openSaver() {
     attempt {
       let path = URL.libraryDirectory.appending(path: "Screen Savers/Screenery.saver")
-      if !FileManager.default.fileExists(atPath: path.path) {
-        guard let source = Bundle.main.url(forResource: "Screenery", withExtension: "saver") else {
-          throw CocoaError(.fileNoSuchFile)
-        }
-        try FileManager.default.createDirectory(
-          at: path.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try FileManager.default.copyItem(at: source, to: path)
+      guard let source = Bundle.main.url(forResource: "Screenery", withExtension: "saver") else {
+        throw CocoaError(.fileNoSuchFile)
       }
+      let files = FileManager.default
+      let directory = path.deletingLastPathComponent()
+      try files.createDirectory(at: directory, withIntermediateDirectories: true)
+      if files.fileExists(atPath: path.path) {
+        let temporary = directory.appending(path: UUID().uuidString + ".saver")
+        try files.copyItem(at: source, to: temporary)
+        defer { try? files.removeItem(at: temporary) }
+        _ = try files.replaceItemAt(path, withItemAt: temporary)
+      } else {
+        try files.copyItem(at: source, to: path)
+      }
+      let scene = try playback.read().lockBackground
+      try SaverSelection.save(scene)
+      SaverSelection.publish(scene)
       NSWorkspace.shared.open(
         URL(string: "x-apple.systempreferences:com.apple.Wallpaper-Settings.extension")!)
     }

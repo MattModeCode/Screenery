@@ -4,19 +4,70 @@ extension Notification.Name {
   static let screeneryPreferences = Notification.Name("com.mattmodecode.Screenery.showPreferences")
 }
 
-/// Only the recipe and library cross the process boundary. Authentication,
-/// network requests and system wallpaper restoration stay in the editor.
+enum Rotation: Int, Codable, CaseIterable {
+  case fiveMinutes = 300
+  case quarterHour = 900
+  case hourly = 3600
+  case daily = 86400
+
+  var label: String {
+    switch self {
+    case .fiveMinutes: return "Every 5 minutes"
+    case .quarterHour: return "Every 15 minutes"
+    case .hourly: return "Every hour"
+    case .daily: return "Every 24 hours"
+    }
+  }
+}
+
 struct PlaybackState: Codable, Equatable {
   var scene: Scene
   var enabled: Bool
   var paused: Bool
   var saved: [Scene]
+  var lockScene: Scene?
+  var lockBackground: Scene { lockScene ?? scene }
+  var rotation: Rotation?
+  var nextRotation: Date?
+  var systemStill: Bool?
+  // Existing playback files represent a previously chosen scene. A brand
+  // new gallery preview leaves the system image alone until first apply.
+  var managesStill: Bool { enabled && systemStill != false }
+  var revision: UUID?
+
+  mutating func select(_ scene: Scene, now: Date = Date()) {
+    self.scene = scene
+    enabled = true
+    paused = false
+    systemStill = true
+    revision = UUID()
+    schedule(rotation, now: now)
+  }
+
+  mutating func schedule(_ interval: Rotation?, now: Date = Date()) {
+    rotation = interval
+    nextRotation = interval.map { now.addingTimeInterval(Double($0.rawValue)) }
+  }
+
+  mutating func advance(now: Date) {
+    guard enabled, let rotation, let deadline = nextRotation, deadline <= now else { return }
+    let scenes = Scene.presets + saved
+    let seconds = Double(rotation.rawValue)
+    let elapsed = now.timeIntervalSince(deadline)
+    let steps =
+      1 + Int(floor(elapsed / seconds).truncatingRemainder(dividingBy: Double(scenes.count)))
+    let index = scenes.firstIndex { $0.id == scene.id } ?? -1
+    scene = scenes[(index + steps) % scenes.count]
+    nextRotation = now.addingTimeInterval(
+      seconds - elapsed.truncatingRemainder(dividingBy: seconds))
+  }
 
   init(migrating defaults: UserDefaults) {
     let decoder = JSONDecoder()
     scene =
       defaults.data(forKey: "current").flatMap { try? decoder.decode(Scene.self, from: $0) }
       ?? Scene.presets[0]
+    systemStill = defaults.data(forKey: "current") != nil
     enabled = !defaults.bool(forKey: "disabled")
     paused = defaults.bool(forKey: "paused")
     saved =
@@ -37,6 +88,23 @@ final class PlaybackStore {
 
   func read() throws -> PlaybackState {
     try JSONDecoder().decode(PlaybackState.self, from: Data(contentsOf: file))
+  }
+
+  // Hold the same exclusive claim as change() through the system call.
+  // A rotation queued before Restore must never reinstall an obsolete still.
+  func withCurrentWallpaper(_ expected: PlaybackState, perform: () throws -> Void) throws {
+    var problem: NSError?
+    var failure: Error?
+    NSFileCoordinator().coordinate(writingItemAt: file, options: [], error: &problem) { url in
+      do {
+        let current = try JSONDecoder().decode(PlaybackState.self, from: Data(contentsOf: url))
+        guard current.managesStill == expected.managesStill,
+          current.lockBackground == expected.lockBackground, current.revision == expected.revision
+        else { return }
+        try perform()
+      } catch { failure = error }
+    }
+    if let error = failure ?? problem { throw error }
   }
 
   /// Only the editor migrates version 1.0 preferences. Never seed a fresh
@@ -68,7 +136,9 @@ final class PlaybackStore {
         }
         guard var next = old ?? initial else { throw CocoaError(.fileReadNoSuchFile) }
         mutation(&next)
-        guard next.scene.isValid && next.saved.allSatisfy(\.isValid) else {
+        guard
+          next.scene.isValid && next.lockScene?.isValid != false && next.saved.allSatisfy(\.isValid)
+        else {
           throw CocoaError(.fileWriteInvalidFileName)
         }
         if next != old { try JSONEncoder().encode(next).write(to: url, options: .atomic) }

@@ -139,7 +139,7 @@ final class Desktop: NSObject, NSWindowDelegate {
 }
 
 // NSWorkspace exposes the system wallpaper of each display's current Space.
-// Keep that optional, persistent change independent of the live desktop windows.
+// Use the original editor domain in both processes so existing backups remain restorable.
 extension Desktop {
   private struct Backup: Codable {
     let url: URL
@@ -169,9 +169,13 @@ extension Desktop {
     }
   }
 
+  private var preferences: UserDefaults {
+    UserDefaults(suiteName: "com.mattmodecode.Screenery")!
+  }
+
   private var backups: [String: Data] {
-    get { UserDefaults.standard.dictionary(forKey: "originalWallpapers") as? [String: Data] ?? [:] }
-    set { UserDefaults.standard.set(newValue, forKey: "originalWallpapers") }
+    get { preferences.dictionary(forKey: "originalWallpapers") as? [String: Data] ?? [:] }
+    set { preferences.set(newValue, forKey: "originalWallpapers") }
   }
 
   var hasBackup: Bool { !backups.isEmpty }

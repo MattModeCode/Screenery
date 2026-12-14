@@ -21,7 +21,7 @@ struct Gallery: View {
   @Environment(\.accessibilityReduceMotion) private var reduced
   @State private var asleep = false
   private var draft: Scene { model.draft }
-  private var current: Bool { draft == model.active }
+  private var current: Bool { draft == model.active && model.managesStill }
   var body: some View {
     HStack(spacing: 0) {
       if !model.expanded { library.frame(width: 224) }
@@ -212,31 +212,50 @@ private struct Preferences: View {
   @ObservedObject var model: Studio
   @State private var key = ""
   var body: some View {
-    VStack(alignment: .leading, spacing: 16) {
+    VStack(alignment: .leading, spacing: 11) {
       Text("Settings").font(.title.bold())
-      Text("Wallpaper playback").font(.headline)
+      Text("Desktop").font(.headline)
+      Picker(
+        "Rotate backgrounds", selection: Binding(get: { model.rotation }, set: model.setRotation)
+      ) {
+        Text("Off").tag(Rotation?.none)
+        ForEach(Rotation.allCases, id: \.self) { interval in
+          Text(interval.label).tag(Optional(interval))
+        }
+      }
       Text(
-        "Close or quit Screenery to leave the wallpaper running. Use the mountain menu to pause it or stop the player."
-      ).foregroundStyle(.secondary)
+        "The menu bar player cycles through presets and saved scenes while the gallery is closed."
+      )
+      .foregroundStyle(.secondary)
       Toggle(
         "Start wallpaper at login",
         isOn: Binding(get: { model.login }, set: { model.changeLogin($0) }))
       Divider()
-      Text("Screen saver").font(.headline)
-      Text("Choose Screenery under Wallpaper → Screen Saver. Use Options to pick a landscape.")
-        .foregroundStyle(.secondary)
-      Button("Set up screen saver…") { model.openSaver() }
-      Divider()
-      Text("Lock screen").font(.headline)
+      Text("Lock screen and screen saver").font(.headline)
+      Menu {
+        Button("Match desktop") { model.setLock(nil) }
+        Divider()
+        ForEach(Scene.presets + model.saved) { scene in
+          Button(scene.name) { model.setLock(scene) }
+        }
+      } label: {
+        Text(model.lockScene?.name ?? "Match desktop")
+      }
+      if !model.managesStill {
+        Text("Choose a background above to apply it to the system wallpaper.").foregroundStyle(
+          .secondary)
+      }
       Text(
-        "Set a still of this scene as the system wallpaper on the current Space. macOS decides where it appears when locked."
-      ).foregroundStyle(.secondary)
+        "macOS uses a still on this Space and controls where it appears when locked. A separate choice shows on the desktop if the player stops."
+      )
+      .foregroundStyle(.secondary)
       HStack {
-        Button("Use matching still") { model.attempt { try Desktop.shared.setStill(model.draft) } }
+        Button("Set up screen saver…") { model.openSaver() }
         if model.backup {
-          Button("Restore wallpaper") { model.attempt { try Desktop.shared.restoreStill() } }
+          Button("Restore wallpaper") { model.restore() }
         }
       }
+      Text("Choose Screenery under Wallpaper → Screen Saver.").foregroundStyle(.secondary)
       Divider()
       Text("OpenAI").font(.headline)
       Text(
@@ -258,7 +277,7 @@ private struct Preferences: View {
           model.settings = false
         }.keyboardShortcut(.defaultAction)
       }
-    }.padding(28).frame(width: 480)
+    }.padding(24).frame(width: 500).onAppear { model.refresh() }
   }
 }
 
@@ -350,6 +369,7 @@ private struct CreateView: View {
         }.keyboardShortcut(.defaultAction).disabled(
           mode != 1 && (prompt.isEmpty || prompt.count > 1000 || (mode == 2 && !model.hasKey)))
       }
-    }.padding(28).frame(width: 480).disabled(model.busy).interactiveDismissDisabled(model.busy)
+    }.padding(24).frame(width: 500).onAppear { model.refresh() }.disabled(model.busy)
+      .interactiveDismissDisabled(model.busy)
   }
 }

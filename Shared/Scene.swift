@@ -29,6 +29,11 @@ struct Scene: Codable, Equatable, Identifiable {
       name: "The Last Summit", kind: 3, weather: "embers", seed: 912),
   ]
 
+  var effectiveNight: Double {
+    let hour = Double(Calendar.current.component(.hour, from: Date()))
+    return automatic ? min(1, max(0, (abs(hour - 13) - 4) / 4)) : night
+  }
+
   var isValid: Bool {
     Self.presets.indices.contains(kind) && Self.weathers.contains(weather)
       && (0.3...2).contains(speed) && (0...2).contains(intensity)

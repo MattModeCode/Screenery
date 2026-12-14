@@ -61,10 +61,7 @@ struct PlaybackTests {
     precondition(!moving(art))
     notifications.post(name: NSWorkspace.screensDidWakeNotification, object: nil)
     precondition(moving(art) == motionAllowed)
-    precondition(saver.hasConfigureSheet)
-    let controls = saver.configureSheet!.contentView!.subviews
-    let popup = controls.compactMap { $0 as? NSPopUpButton }.first!
-    precondition(popup.itemTitles == Scene.presets.map(\.name))
+    precondition(!saver.hasConfigureSheet)
     saver.stopAnimation()
     notifications.post(name: NSWorkspace.screensDidWakeNotification, object: nil)
     precondition(!saver.isAnimating && !moving(art))
